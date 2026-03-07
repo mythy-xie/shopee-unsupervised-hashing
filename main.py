@@ -26,7 +26,7 @@ def main():
     plot_baseline_features(mini_df)
 
     print("\n>>> [Module 3] Starting Deep Contrastive Learning...")
-    model, loss_history = train_hashing_model(mini_df, num_epochs=20)
+    model, loss_history = train_hashing_model(mini_df, num_epochs=2) # 2 for local debugging, should be 20
     plot_training_loss(loss_history)
 
     X_deep = extract_deep_features(model, mini_df)

@@ -14,7 +14,7 @@ CSV_PATH: Path = RAW_DATA_DIR / "train.csv"
 IMG_DIR: Path = RAW_DATA_DIR / "train_images"
 MINI_CSV_PATH: Path = PROCESSED_DATA_DIR / "train_mini.csv"
 
-NUM_GROUPS_TO_SAMPLE: int = 3500
+NUM_GROUPS_TO_SAMPLE: int = 4 # 4 for local debugging, should be 3500
 RANDOM_SEED: int = 42
 
 if torch.cuda.is_available():
