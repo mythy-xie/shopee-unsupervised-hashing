@@ -53,9 +53,18 @@ def train_hashing_model(df: pd.DataFrame, num_epochs: int = 20) -> tuple[Contras
     """Trains the contrastive hashing model and returns the model & loss history."""
     img_paths: list[str] = df['image_path'].tolist()
 
+    # below for local debugging, should be replaced with the commented-out part
+    safe_batch_size = max(2, min(128, len(img_paths) // 2))
     train_loader = DataLoader(
-        ContrastiveShopeeDataset(img_paths), batch_size=128, shuffle=True, num_workers=0, drop_last=True
+        ContrastiveShopeeDataset(img_paths),
+        batch_size=safe_batch_size,
+        shuffle=True,
+        num_workers=0,
+        drop_last=True
     )
+    # train_loader = DataLoader(
+    #     ContrastiveShopeeDataset(img_paths), batch_size=128, shuffle=True, num_workers=0, drop_last=True
+    # )
 
     model = ContrastiveHashingNet(hash_bits=64).to(config.DEVICE)
     optimizer = torch.optim.Adam(model.parameters(), lr=3e-4, weight_decay=1e-4)

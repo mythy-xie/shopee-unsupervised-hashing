@@ -99,7 +99,11 @@ def plot_clustering_results(results_df: pd.DataFrame) -> None:
     """Plots and saves the silhouette score comparison bar chart."""
     print("Generating clustering evaluation chart...")
     plt.figure(figsize=(12, 6))
-    sns.barplot(data=results_df, x="Experiment", y="Silhouette", palette="viridis")
+
+    # below for local debugging, should be replaced with the commented-out part
+    sns.barplot(data=results_df, x="Experiment", y="Silhouette", hue="Experiment", palette="viridis", legend=False)
+    # sns.barplot(data=results_df, x="Experiment", y="Silhouette", palette="viridis")
+
     plt.title("Clustering Tightness (Silhouette Score) - Higher is Better", fontsize=14, fontweight='bold')
     plt.xticks(rotation=45)
     plt.grid(axis='y', linestyle='--', alpha=0.6)
@@ -112,9 +116,17 @@ def plot_clustering_results(results_df: pd.DataFrame) -> None:
 def plot_tsne_manifold(X_deep: np.ndarray, df: pd.DataFrame, best_labels: np.ndarray) -> None:
     """Computes and saves the 2D t-SNE manifold of deep features."""
     print("Computing t-SNE projection (this may take a minute)...")
-    X_pca: np.ndarray = PCA(n_components=min(50, X_deep.shape[1])).fit_transform(X_deep)
-    tsne = TSNE(n_components=2, perplexity=30, init='pca', random_state=42, n_jobs=-1)
+
+    # below for local debugging, should be replaced with the commented-out part
+    n_samples = X_deep.shape[0]
+    pca_dims = min(50, X_deep.shape[1], n_samples)
+    X_pca: np.ndarray = PCA(n_components=pca_dims, random_state=42).fit_transform(X_deep)
+    perp = min(30, max(2, n_samples // 3))
+    tsne = TSNE(n_components=2, perplexity=perp, init='pca', random_state=42, n_jobs=-1)
     X_tsne: np.ndarray = tsne.fit_transform(X_pca)
+    # X_pca: np.ndarray = PCA(n_components=min(50, X_deep.shape[1])).fit_transform(X_deep)
+    # tsne = TSNE(n_components=2, perplexity=30, init='pca', random_state=42, n_jobs=-1)
+    # X_tsne: np.ndarray = tsne.fit_transform(X_pca)
 
     df_plot = df.copy()
     df_plot['tsne_x'] = X_tsne[:, 0]
@@ -138,25 +150,40 @@ def plot_tsne_manifold(X_deep: np.ndarray, df: pd.DataFrame, best_labels: np.nda
     plt.close()
 
 
+# below for local debugging, should be replaced with the commented-out part
 def inspect_cluster_semantics(df: pd.DataFrame, labels: np.ndarray, num_clusters: int = 4,
                               imgs_per_cluster: int = 6) -> None:
-    """Saves a grid of images from selected clusters for semantic inspection."""
+    """Saves a grid of images from selected clusters for semantic inspection (with auto-fallback for small datasets)."""
     print("Generating semantic cluster inspection grid...")
     df_temp = df.copy()
     df_temp['cluster_label'] = labels
 
     cluster_counts = df_temp['cluster_label'].value_counts()
-    eligible_clusters: list[int] = cluster_counts[cluster_counts >= imgs_per_cluster].index.tolist()
-    selected_clusters: np.ndarray = np.random.choice(eligible_clusters, size=num_clusters, replace=False)
 
-    fig, axes = plt.subplots(num_clusters, imgs_per_cluster, figsize=(18, 3 * num_clusters))
+    actual_imgs_per_cluster = min(imgs_per_cluster, cluster_counts.max())
+
+    eligible_clusters: list[int] = cluster_counts[cluster_counts >= actual_imgs_per_cluster].index.tolist()
+
+    actual_num_clusters = min(num_clusters, len(eligible_clusters))
+
+    if actual_num_clusters == 0:
+        print("Not enough data to generate semantic inspection grid. Skipping.")
+        return
+
+    selected_clusters: np.ndarray = np.random.choice(eligible_clusters, size=actual_num_clusters, replace=False)
+
+    fig, axes = plt.subplots(actual_num_clusters, actual_imgs_per_cluster, figsize=(18, 3 * actual_num_clusters))
+
+    if actual_num_clusters == 1:
+        axes = np.expand_dims(axes, axis=0)
+
     fig.suptitle("Semantic Inspection: What is inside the clusters?", fontsize=18, fontweight='bold', y=1.05)
 
     for i, cluster_id in enumerate(selected_clusters):
         cluster_samples: list[str] = df_temp[df_temp['cluster_label'] == cluster_id]['image_path'].head(
-            imgs_per_cluster).tolist()
+            actual_imgs_per_cluster).tolist()
 
-        for j in range(imgs_per_cluster):
+        for j in range(actual_imgs_per_cluster):
             ax = axes[i, j]
             ax.axis('off')
             if j < len(cluster_samples):
@@ -172,6 +199,40 @@ def inspect_cluster_semantics(df: pd.DataFrame, labels: np.ndarray, num_clusters
     save_path = config.FIGURES_DIR / "06_semantic_inspection.png"
     plt.savefig(save_path, bbox_inches='tight', dpi=150)
     plt.close()
+# def inspect_cluster_semantics(df: pd.DataFrame, labels: np.ndarray, num_clusters: int = 4,
+#                               imgs_per_cluster: int = 6) -> None:
+#     """Saves a grid of images from selected clusters for semantic inspection."""
+#     print("Generating semantic cluster inspection grid...")
+#     df_temp = df.copy()
+#     df_temp['cluster_label'] = labels
+#
+#     cluster_counts = df_temp['cluster_label'].value_counts()
+#     eligible_clusters: list[int] = cluster_counts[cluster_counts >= imgs_per_cluster].index.tolist()
+#     selected_clusters: np.ndarray = np.random.choice(eligible_clusters, size=num_clusters, replace=False)
+#
+#     fig, axes = plt.subplots(num_clusters, imgs_per_cluster, figsize=(18, 3 * num_clusters))
+#     fig.suptitle("Semantic Inspection: What is inside the clusters?", fontsize=18, fontweight='bold', y=1.05)
+#
+#     for i, cluster_id in enumerate(selected_clusters):
+#         cluster_samples: list[str] = df_temp[df_temp['cluster_label'] == cluster_id]['image_path'].head(
+#             imgs_per_cluster).tolist()
+#
+#         for j in range(imgs_per_cluster):
+#             ax = axes[i, j]
+#             ax.axis('off')
+#             if j < len(cluster_samples):
+#                 if (img := cv2.imread(cluster_samples[j])) is not None:
+#                     ax.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+#
+#                 title: str = f"Cluster #{cluster_id}\n(Sample 1)" if j == 0 else f"Sample {j + 1}"
+#                 color = 'red' if j == 0 else 'black'
+#                 weight = 'bold' if j == 0 else 'normal'
+#                 ax.set_title(title, fontsize=10, color=color, fontweight=weight)
+#
+#     plt.tight_layout()
+#     save_path = config.FIGURES_DIR / "06_semantic_inspection.png"
+#     plt.savefig(save_path, bbox_inches='tight', dpi=150)
+#     plt.close()
 
 
 def plot_manifold_comparison(X_deep: np.ndarray, df: pd.DataFrame, best_labels: np.ndarray) -> None:
@@ -188,17 +249,32 @@ def plot_manifold_comparison(X_deep: np.ndarray, df: pd.DataFrame, best_labels: 
 
     df_top: pd.DataFrame = df_temp[mask].copy()
     X_top: np.ndarray = X_deep[mask]
-    X_top_pca: np.ndarray = PCA(n_components=min(50, X_top.shape[1]), random_state=42).fit_transform(X_top)
 
+    # below for local debugging, should be replaced with the commented-out part
+    n_samples_top = X_top.shape[0]
+    pca_dims = min(50, X_top.shape[1], n_samples_top)
+    X_top_pca: np.ndarray = PCA(n_components=pca_dims, random_state=42).fit_transform(X_top)
+    perp = min(30, max(2, n_samples_top // 3))
+    n_neighbors = min(15, max(2, n_samples_top - 1))
     manifold_methods: dict = {
-        "t-SNE": TSNE(n_components=2, perplexity=30, init='pca', random_state=42),
+        "t-SNE": TSNE(n_components=2, perplexity=perp, init='pca', random_state=42),
         "MDS": MDS(n_components=2, random_state=42, normalized_stress='auto'),
-        "Isomap": Isomap(n_neighbors=15, n_components=2),
-        "Hessian LLE": LocallyLinearEmbedding(n_neighbors=15, n_components=2, method='hessian', eigen_solver='dense',
-                                              random_state=42),
-        "LTSA": LocallyLinearEmbedding(n_neighbors=15, n_components=2, method='ltsa', eigen_solver='dense',
+        "Isomap": Isomap(n_neighbors=n_neighbors, n_components=2),
+        "Hessian LLE": LocallyLinearEmbedding(n_neighbors=n_neighbors, n_components=2, method='hessian',
+                                              eigen_solver='dense', random_state=42),
+        "LTSA": LocallyLinearEmbedding(n_neighbors=n_neighbors, n_components=2, method='ltsa', eigen_solver='dense',
                                        random_state=42)
     }
+    # X_top_pca: np.ndarray = PCA(n_components=min(50, X_top.shape[1]), random_state=42).fit_transform(X_top)
+    # manifold_methods: dict = {
+    #     "t-SNE": TSNE(n_components=2, perplexity=30, init='pca', random_state=42),
+    #     "MDS": MDS(n_components=2, random_state=42, normalized_stress='auto'),
+    #     "Isomap": Isomap(n_neighbors=15, n_components=2),
+    #     "Hessian LLE": LocallyLinearEmbedding(n_neighbors=15, n_components=2, method='hessian', eigen_solver='dense',
+    #                                           random_state=42),
+    #     "LTSA": LocallyLinearEmbedding(n_neighbors=15, n_components=2, method='ltsa', eigen_solver='dense',
+    #                                    random_state=42)
+    # }
 
     fig, axes = plt.subplots(2, 3, figsize=(20, 12))
     axes = axes.flatten()
