@@ -2,6 +2,10 @@ import cv2
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.manifold import TSNE, MDS, Isomap, LocallyLinearEmbedding
+from sklearn.decomposition import PCA
+import warnings
 from src import config
 
 
@@ -87,5 +91,139 @@ def plot_training_loss(loss_history: list[float]) -> None:
     plt.grid(True, linestyle='--', alpha=0.7)
 
     save_path = config.FIGURES_DIR / "03_training_loss.png"
+    plt.savefig(save_path, bbox_inches='tight', dpi=150)
+    plt.close()
+
+
+def plot_clustering_results(results_df: pd.DataFrame) -> None:
+    """Plots and saves the silhouette score comparison bar chart."""
+    print("Generating clustering evaluation chart...")
+    plt.figure(figsize=(12, 6))
+    sns.barplot(data=results_df, x="Experiment", y="Silhouette", palette="viridis")
+    plt.title("Clustering Tightness (Silhouette Score) - Higher is Better", fontsize=14, fontweight='bold')
+    plt.xticks(rotation=45)
+    plt.grid(axis='y', linestyle='--', alpha=0.6)
+
+    save_path = config.FIGURES_DIR / "04_clustering_scores.png"
+    plt.savefig(save_path, bbox_inches='tight', dpi=150)
+    plt.close()
+
+
+def plot_tsne_manifold(X_deep: np.ndarray, df: pd.DataFrame, best_labels: np.ndarray) -> None:
+    """Computes and saves the 2D t-SNE manifold of deep features."""
+    print("Computing t-SNE projection (this may take a minute)...")
+    X_pca: np.ndarray = PCA(n_components=min(50, X_deep.shape[1])).fit_transform(X_deep)
+    tsne = TSNE(n_components=2, perplexity=30, init='pca', random_state=42, n_jobs=-1)
+    X_tsne: np.ndarray = tsne.fit_transform(X_pca)
+
+    df_plot = df.copy()
+    df_plot['tsne_x'] = X_tsne[:, 0]
+    df_plot['tsne_y'] = X_tsne[:, 1]
+    df_plot['cluster_label'] = best_labels
+
+    top_n: int = 20
+    top_clusters: list[int] = df_plot['cluster_label'].value_counts().nlargest(top_n).index.tolist()
+    df_plot['plot_color'] = df_plot['cluster_label'].map(lambda x: x if x in top_clusters else -1)
+
+    plt.figure(figsize=(14, 10))
+    sns.scatterplot(
+        data=df_plot, x='tsne_x', y='tsne_y', hue='plot_color',
+        palette='Spectral', legend=None, alpha=0.6, edgecolor='w', linewidth=0.5
+    )
+    plt.title("2D Manifold Projection of Deep Hashing Features", fontsize=16, fontweight='bold')
+    plt.grid(True, linestyle='--', alpha=0.3)
+
+    save_path = config.FIGURES_DIR / "05_tsne_manifold.png"
+    plt.savefig(save_path, bbox_inches='tight', dpi=150)
+    plt.close()
+
+
+def inspect_cluster_semantics(df: pd.DataFrame, labels: np.ndarray, num_clusters: int = 4,
+                              imgs_per_cluster: int = 6) -> None:
+    """Saves a grid of images from selected clusters for semantic inspection."""
+    print("Generating semantic cluster inspection grid...")
+    df_temp = df.copy()
+    df_temp['cluster_label'] = labels
+
+    cluster_counts = df_temp['cluster_label'].value_counts()
+    eligible_clusters: list[int] = cluster_counts[cluster_counts >= imgs_per_cluster].index.tolist()
+    selected_clusters: np.ndarray = np.random.choice(eligible_clusters, size=num_clusters, replace=False)
+
+    fig, axes = plt.subplots(num_clusters, imgs_per_cluster, figsize=(18, 3 * num_clusters))
+    fig.suptitle("Semantic Inspection: What is inside the clusters?", fontsize=18, fontweight='bold', y=1.05)
+
+    for i, cluster_id in enumerate(selected_clusters):
+        cluster_samples: list[str] = df_temp[df_temp['cluster_label'] == cluster_id]['image_path'].head(
+            imgs_per_cluster).tolist()
+
+        for j in range(imgs_per_cluster):
+            ax = axes[i, j]
+            ax.axis('off')
+            if j < len(cluster_samples):
+                if (img := cv2.imread(cluster_samples[j])) is not None:
+                    ax.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+
+                title: str = f"Cluster #{cluster_id}\n(Sample 1)" if j == 0 else f"Sample {j + 1}"
+                color = 'red' if j == 0 else 'black'
+                weight = 'bold' if j == 0 else 'normal'
+                ax.set_title(title, fontsize=10, color=color, fontweight=weight)
+
+    plt.tight_layout()
+    save_path = config.FIGURES_DIR / "06_semantic_inspection.png"
+    plt.savefig(save_path, bbox_inches='tight', dpi=150)
+    plt.close()
+
+
+def plot_manifold_comparison(X_deep: np.ndarray, df: pd.DataFrame, best_labels: np.ndarray) -> None:
+    """Computes and saves the advanced manifold learning comparison (Top 20 clusters)."""
+    print("Computing multi-algorithm manifold comparison (Top 20 clusters)...")
+    warnings.filterwarnings("ignore", category=UserWarning)
+
+    df_temp = df.copy()
+    df_temp['best_label'] = best_labels
+
+    top_n: int = 20
+    top_clusters: list[int] = df_temp['best_label'].value_counts().nlargest(top_n).index.tolist()
+    mask: pd.Series = df_temp['best_label'].isin(top_clusters)
+
+    df_top: pd.DataFrame = df_temp[mask].copy()
+    X_top: np.ndarray = X_deep[mask]
+    X_top_pca: np.ndarray = PCA(n_components=min(50, X_top.shape[1]), random_state=42).fit_transform(X_top)
+
+    manifold_methods: dict = {
+        "t-SNE": TSNE(n_components=2, perplexity=30, init='pca', random_state=42),
+        "MDS": MDS(n_components=2, random_state=42, normalized_stress='auto'),
+        "Isomap": Isomap(n_neighbors=15, n_components=2),
+        "Hessian LLE": LocallyLinearEmbedding(n_neighbors=15, n_components=2, method='hessian', eigen_solver='dense',
+                                              random_state=42),
+        "LTSA": LocallyLinearEmbedding(n_neighbors=15, n_components=2, method='ltsa', eigen_solver='dense',
+                                       random_state=42)
+    }
+
+    fig, axes = plt.subplots(2, 3, figsize=(20, 12))
+    axes = axes.flatten()
+    palette = sns.color_palette("tab20", top_n)
+
+    for i, (name, algorithm) in enumerate(manifold_methods.items()):
+        try:
+            proj_2d: np.ndarray = algorithm.fit_transform(X_top_pca)
+            df_top[f'dim1_{name}'] = proj_2d[:, 0]
+            df_top[f'dim2_{name}'] = proj_2d[:, 1]
+
+            sns.scatterplot(
+                data=df_top, x=f'dim1_{name}', y=f'dim2_{name}', hue='best_label',
+                palette=palette, ax=axes[i], legend=False, alpha=0.8, edgecolor='w', linewidth=0.3, s=40
+            )
+            axes[i].set_title(name, fontsize=15, fontweight='bold')
+            axes[i].axis('off')
+        except Exception as e:
+            axes[i].set_title(f"{name} (Failed)", fontsize=15, color='red')
+            axes[i].axis('off')
+
+    fig.delaxes(axes[5])
+    plt.suptitle("Manifold Learning Comparison (Top 20 Clusters Only)", fontsize=22, fontweight='bold', y=1.02)
+    plt.tight_layout()
+
+    save_path = config.FIGURES_DIR / "07_manifold_comparison.png"
     plt.savefig(save_path, bbox_inches='tight', dpi=150)
     plt.close()
